@@ -1,0 +1,99 @@
+name: IndexNow
+on:
+  workflow_run:
+    workflows: ["pages build and deployment"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      urls:
+        description: "Optional comma-separated full URLs. Leave blank for automatic detection."
+        required: false
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: vrtmalta-indexnow
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/cache/restore@v4
+        with:
+          path: indexnow-state.json
+          key: vrt-index-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: vrt-index-v1-
+      - name: Check published pages and submit changes
+        env:
+          URLS: ${{ inputs.urls }}
+        shell: python
+        run: |
+          import hashlib, json, os, re, time
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          from urllib.request import Request, urlopen
+          from urllib.error import HTTPError, URLError
+
+          base = 'https://vrtmalta.com/'
+          key = '46b3ba3dc35f4c58b43e3b68c4cadee9'
+          state = Path('indexnow-state.json')
+
+          def fetch(url, removed=False):
+              for attempt in range(4):
+                  try:
+                      with urlopen(Request(url, headers={'Cache-Control':'no-cache'}), timeout=15) as r:
+                          if r.geturl() != url and not removed:
+                              raise ValueError('Use the canonical URL instead of ' + url)
+                          return r.read()
+                  except HTTPError as e:
+                      if removed and e.code in (404,410):
+                          return None
+                      if attempt == 3 or e.code not in (404,500,502,503,504):
+                          raise
+                  except URLError:
+                      if attempt == 3:
+                          raise
+                  time.sleep(10)
+
+          def validate(url):
+              if not url.startswith(base) or re.search(r'[\s#]',url):
+                  raise ValueError('Expected a full https://vrtmalta.com/ URL')
+              return url
+
+          if fetch(base + key + '.txt').decode('utf-8-sig').strip() != key:
+              raise ValueError('The published verification key does not match')
+          manual = os.environ.get('URLS','').strip()
+          if manual:
+              urls = sorted({validate(u.strip()) for u in manual.split(',')})
+          else:
+              root = ET.fromstring(fetch(base + 'sitemap.xml'))
+              pages = {validate(n.text.strip()) for n in root.findall('{*}url/{*}loc')}
+              if not pages:
+                  raise ValueError('Expected a non-empty URL sitemap')
+              previous = json.loads(state.read_text()) if state.exists() else {}
+              current = {u:hashlib.sha256(fetch(u)).hexdigest() for u in sorted(pages)}
+              urls = [u for u in current if current[u] != previous.get(u)]
+              for u in previous.keys() - pages:
+                  if fetch(validate(u), removed=True) is None:
+                      urls.append(u)
+                  else:
+                      print('Still reachable or redirected, skipped:',u)
+          print('URLs to submit:',len(urls), *urls, sep='\n')
+          for i in range(0,len(urls),1000):
+              body = dict(host='vrtmalta.com',key=key,urlList=urls[i:i+1000])
+              req = Request('https://api.indexnow.org/indexnow',json.dumps(body).encode(),
+                            {'Content-Type':'application/json; charset=utf-8'})
+              with urlopen(req, timeout=30) as response:
+                  print('IndexNow HTTP', response.status)
+                  if response.status not in (200,202):
+                      raise RuntimeError('Unexpected response')
+          if not manual:
+              state.write_text(json.dumps(current))
+      - uses: actions/cache/save@v4
+        if: inputs.urls == ''
+        with:
+          path: indexnow-state.json
+          key: vrt-index-v1-${{ github.run_id }}-${{ github.run_attempt }}
