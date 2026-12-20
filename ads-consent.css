@@ -1,0 +1,12 @@
+/* Scoped advertising preferences UI; no changes to existing site styles. */
+.svs-ads-consent { position: fixed; z-index: 9999; bottom: max(12px, env(safe-area-inset-bottom)); left: max(12px, env(safe-area-inset-left)); color: #17212b; font: 14px/1.45 system-ui, sans-serif; max-width: min(390px, calc(100vw - 24px)); }
+.svs-ads-consent [hidden] { display: none !important; }
+.svs-ads-panel { padding: 18px; background: #fff; border: 1px solid #c7cdd2; box-shadow: 0 4px 24px #0003; border-radius: 12px; max-height: 65vh; overflow-y: auto; }
+.svs-ads-panel strong { font-size: 16px; }
+.svs-ads-panel p { margin: 8px 0 12px; color: #17212b; font: inherit; }
+.svs-ads-panel a { color: #17588c; text-decoration: underline; }
+.svs-ads-actions { display: flex; gap: 8px; }
+.svs-ads-consent button { font: inherit; cursor: pointer; border: 1px solid #233b50; border-radius: 6px; background: #233b50; color: #fff; padding: 9px 12px; }
+.svs-ads-actions button { flex: 1; text-align: center; }
+.svs-ads-consent .svs-ads-settings { background: #fff; color: #233b50; font-size: 12px; box-shadow: 0 1px 5px #0002; }
+.svs-ads-consent button:focus-visible, .svs-ads-consent a:focus-visible { outline: 3px solid #126fc4; outline-offset: 3px; }
